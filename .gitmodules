@@ -1,0 +1,9 @@
+[submodule "FUnIE-GAN"]
+	path = FUnIE-GAN
+	url = https://github.com/xahidbuffon/FUnIE-GAN.git
+[submodule "UGAN"]
+	path = UGAN
+	url = https://github.com/IRVLab/UGAN.git
+[submodule "Depth-Anything-V2"]
+	path = Depth-Anything-V2
+	url = https://github.com/DepthAnything/Depth-Anything-V2.git
