@@ -1,0 +1,70 @@
+# =============================================================================
+# Underwater Image Enhancement - Training Configuration
+# =============================================================================
+
+# Data Settings
+data:
+  data_dir: "./data"
+  val_dirs:  # External validation directories (for inference-only validation)
+    - "/home/iit-dharwad/Underwater/DATASETS/EUVP/Paired/underwater_imagenet/validation"
+    - "/home/iit-dharwad/Underwater/DATASETS/EUVP/Paired/underwater_dark/validation"
+    - "/home/iit-dharwad/Underwater/DATASETS/EUVP/Paired/underwater_scenes/validation"
+  image_size: 256
+  split_ratio: 0.1
+  num_workers: 4
+
+# Model Settings
+model:
+  name: "water_nafnet"  # Options: student_unet, student_unet_lite, water_nafnet, water_nafnet_small, water_nafnet_large
+  base_channels: 32
+
+# Training Settings
+training:
+  epochs: 100
+  batch_size: 16
+  lr: 1.0e-4
+  weight_decay: 1.0e-5
+  seed: 42
+
+# Loss Settings
+loss:
+  # Weights
+  w_l1: 0.3           # Pixel-wise L1 loss
+  w_freq: 0.5            # FFT spectral loss
+  w_wave: 0.7           # Wavelet loss
+  w_lpips: 0.2          # Perceptual loss (LPIPS)
+  
+  # Scheduling
+  warmup_epochs: 5       # L1-only warmup
+  freq_ramp_epochs: 10   # Gradually introduce other losses
+  
+  # Spectral loss config
+  use_magnitude_only: true
+  use_band_weights: true
+  num_freq_bands: 100
+  
+  # Wavelet loss config
+  wavelet_levels: 3
+  
+  # LPIPS config
+  lpips_net: "alex"      # Options: alex, vgg, squeeze
+
+# Checkpointing
+checkpoint:
+  dir: "./checkpoints"
+  save_every: 10
+
+# Logging
+logging:
+  wandb: true
+  project_name: "underwater-enhancement"
+  run_name: "water_nafnet_NGT"                    # Auto-generated if null
+  log_every: 50                     # Log metrics every N steps
+  log_images_every: 200             # Log sample images every N steps
+  log_table_every: 10               # Log comparison tables every N epochs
+  num_val_samples: 8                # Number of validation samples to visualize
+  log_artifacts: true               # Log model checkpoints as W&B artifacts
+  log_gradients: true               # Log gradient flow analysis
+
+# Device (auto-detected if null)
+device: null

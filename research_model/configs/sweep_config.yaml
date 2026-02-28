@@ -1,0 +1,104 @@
+# =============================================================================
+# REFINED W&B HYPERPARAMETER SWEEP
+# Loss Function Optimization for Underwater Image Enhancement
+#
+# Designed for statistical validity + perceptual robustness
+# =============================================================================
+
+program: train_sweep.py
+name: "Refined-Loss-Optimization-Student-UIE"
+project: underwater-loss-optimization
+command:
+  - ${env}
+  - python
+  - ${program}
+  - ${args}
+
+method: bayes
+run_cap: 24   # Bayesian converges reliably within 20–30 runs
+
+metric:
+  name: val/quality_score
+  goal: maximize
+
+parameters:
+
+  # ==========================================================================
+  # MODEL ARCHITECTURE
+  # ==========================================================================
+  model_name:
+    values: ["student_unet", "factorized"]
+
+  # ==========================================================================
+  # ARCHITECTURE CAPACITY
+  # ==========================================================================
+  base_channels:
+    values: [24, 32, 48]
+
+  # ==========================================================================
+  # PRIMARY LOSSES (Normalized internally)
+  # ==========================================================================
+  w_freq:
+    distribution: log_uniform_values
+    min: 0.6
+    max: 1.4
+
+  w_wave:
+    distribution: log_uniform_values
+    min: 0.2
+    max: 0.7
+
+  # ==========================================================================
+  # SECONDARY LOSSES (CONSTRAINED)
+  # ==========================================================================
+  w_l1:
+    distribution: uniform
+    min: 0.15
+    max: 0.45
+
+  w_lpips:
+    distribution: log_uniform_values
+    min: 0.08
+    max: 0.25
+
+  # ==========================================================================
+  # FREQUENCY LOSS STRUCTURE
+  # ==========================================================================
+  num_freq_bands:
+    values: [32, 64, 128]
+
+  use_magnitude_only:
+    values: [true]  # phase-aware disabled (unstable for students)
+
+  use_band_weights:
+    values: [true]
+
+  # ==========================================================================
+  # WAVELET STRUCTURE
+  # ==========================================================================
+  wavelet_levels:
+    values: [2, 3]
+
+  # ==========================================================================
+  # LOSS SCHEDULING (STEP-NORMALIZED)
+  # ==========================================================================
+  warmup_epochs:
+    values: [2, 4]
+
+  freq_ramp_ratio:
+    values: [0.25, 0.4]  # % of total training steps
+
+  # ==========================================================================
+  # FIXED TRAINING PARAMS
+  # ==========================================================================
+  lpips_net:
+    value: "alex"
+
+  lr:
+    value: 1e-4
+
+  batch_size:
+    value: 16
+
+  epochs:
+    value: 30

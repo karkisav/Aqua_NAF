@@ -1,0 +1,31 @@
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# Training data (too large for git)
+data/
+
+# Model checkpoints
+checkpoints/
+
+# Model Inference outputs
+enhanced/
+
+# W&B artifacts
+wandb/
+
+# Sample outputs from dataloader test
+sample_triplet.png
+sample_validation.png
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
