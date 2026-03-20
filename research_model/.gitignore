@@ -6,6 +6,7 @@ __pycache__/
 
 # Training data (too large for git)
 data/
+data_*/
 
 # Model checkpoints
 checkpoints/
