@@ -1,104 +1,61 @@
 # =============================================================================
-# REFINED W&B HYPERPARAMETER SWEEP
-# Loss Function Optimization for Underwater Image Enhancement
-#
-# Designed for statistical validity + perceptual robustness
+# W&B Sweep Configuration — Loss Weight Tuning
 # =============================================================================
+#
+# This sweep uses Bayesian optimization to efficiently search the loss weight
+# space. Combined with HyperBand early termination, bad configurations are
+# killed early so compute is focused on promising runs.
+#
+# Usage:
+#   cd research_model
+#   wandb sweep configs/sweep_config.yaml        # → prints <sweep_id>
+#   wandb agent <sweep_id>                        # run on each machine/GPU
+#
+# The sweep agent calls sweep_train.py which runs a *proxy* training
+# (fewer epochs, smaller images) for fast iteration.
 
-program: train_sweep.py
-name: "Refined-Loss-Optimization-Student-UIE"
-project: underwater-loss-optimization
-command:
-  - ${env}
-  - python
-  - ${program}
-  - ${args}
+program: sweep_train.py
+method: bayes                           # Bayesian optimization (most efficient)
 
-method: bayes
-run_cap: 24   # Bayesian converges reliably within 20–30 runs
+run_cap: 100
 
 metric:
-  name: val/quality_score
+  name: val/ssim
   goal: maximize
 
+# Kill under-performing runs early (saves ~60% compute)
+early_terminate:
+  type: hyperband
+  min_iter: 5                           # Minimum epochs before pruning
+  max_iter: 20                          # Proxy epochs per trial
+  s: 2                                  # Aggressiveness (2 = moderate)
+  eta: 3                                # Reduction factor
+
 parameters:
-
-  # ==========================================================================
-  # MODEL ARCHITECTURE
-  # ==========================================================================
-  model_name:
-    values: ["student_unet", "factorized"]
-
-  # ==========================================================================
-  # ARCHITECTURE CAPACITY
-  # ==========================================================================
-  base_channels:
-    values: [24, 32, 48]
-
-  # ==========================================================================
-  # PRIMARY LOSSES (Normalized internally)
-  # ==========================================================================
-  w_freq:
-    distribution: log_uniform_values
-    min: 0.6
-    max: 1.4
-
-  w_wave:
-    distribution: log_uniform_values
-    min: 0.2
-    max: 0.7
-
-  # ==========================================================================
-  # SECONDARY LOSSES (CONSTRAINED)
-  # ==========================================================================
+  # ── Loss weights (primary search targets) ──
   w_l1:
     distribution: uniform
-    min: 0.15
-    max: 0.45
-
+    min: 0.1
+    max: 1.0
+  w_freq:
+    distribution: uniform
+    min: 0.0
+    max: 1.0
+  w_wave:
+    distribution: uniform
+    min: 0.0
+    max: 1.0
   w_lpips:
-    distribution: log_uniform_values
-    min: 0.08
-    max: 0.25
+    distribution: uniform
+    min: 0.0
+    max: 0.5
 
-  # ==========================================================================
-  # FREQUENCY LOSS STRUCTURE
-  # ==========================================================================
-  num_freq_bands:
-    values: [32, 64, 128]
+  # ── Proxy training settings (override base config) ──
+  proxy_epochs:
+    value: 20                           # Short runs for fast feedback
+  proxy_image_size:
+    value: 128                          # Half resolution → ~4× faster
 
-  use_magnitude_only:
-    values: [true]  # phase-aware disabled (unstable for students)
-
-  use_band_weights:
-    values: [true]
-
-  # ==========================================================================
-  # WAVELET STRUCTURE
-  # ==========================================================================
-  wavelet_levels:
-    values: [2, 3]
-
-  # ==========================================================================
-  # LOSS SCHEDULING (STEP-NORMALIZED)
-  # ==========================================================================
-  warmup_epochs:
-    values: [2, 4]
-
-  freq_ramp_ratio:
-    values: [0.25, 0.4]  # % of total training steps
-
-  # ==========================================================================
-  # FIXED TRAINING PARAMS
-  # ==========================================================================
-  lpips_net:
-    value: "alex"
-
-  lr:
-    value: 1e-4
-
-  batch_size:
-    value: 16
-
-  epochs:
-    value: 30
+  # ── Fixed settings (do not sweep) ──
+  base_config:
+    value: "configs/config.yaml"        # Path to your full training config

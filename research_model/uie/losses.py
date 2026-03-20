@@ -2,9 +2,10 @@
 Loss functions for Underwater Image Enhancement.
 
 Components:
-- SpectralLoss: FFT-based frequency domain loss
+- SpectralLoss: FFT-based frequency domain loss (per-channel)
 - WaveletLoss: Multi-scale wavelet decomposition loss
-- CombinedLoss: Unified loss with scheduling and normalization
+- CombinedLoss: Unified loss with scheduling, EMA normalization, and
+                proper train/eval separation
 """
 
 import logging
@@ -23,26 +24,31 @@ except ImportError:
     LPIPS_AVAILABLE = False
     logger.warning("lpips not installed — perceptual loss disabled.")
 
+# Maximum magnitude for spectral loss to avoid NaN/Inf from extreme FFT values
+_SPECTRAL_CLAMP_MAX = 1e4
+
 
 class SpectralLoss(nn.Module):
     """
     FFT-based spectral loss with optional frequency band weighting.
     
-    Emphasizes high-frequency detail preservation which is often
-    lost in underwater image enhancement.
+    Operates **per-channel** to preserve colour-frequency information,
+    which is critical for underwater enhancement where different channels
+    (especially red) suffer different attenuation patterns.
     """
     
     def __init__(self, use_magnitude_only: bool = True, use_band_weights: bool = True):
         super().__init__()
         self.use_magnitude_only = use_magnitude_only
         self.use_band_weights = use_band_weights
-        self._cached_weights = None
-        self._cached_shape = None
+        # Registered as buffer so it survives .to(device) / .cuda() / state_dict
+        self.register_buffer("_band_weights", None)
+        self._cached_shape: Tuple[int, int] | None = None
 
-    def _compute_band_weights(self, h: int, w: int, device: torch.device) -> torch.Tensor:
-        """Compute radial frequency weights (cached for efficiency)."""
-        if self._cached_shape == (h, w):
-            return self._cached_weights.to(device)
+    def _get_band_weights(self, h: int, w: int, device: torch.device) -> torch.Tensor:
+        """Return radial frequency weights, recomputing only when spatial dims change."""
+        if self._cached_shape == (h, w) and self._band_weights is not None:
+            return self._band_weights
         
         freq_h = torch.fft.fftfreq(h)
         freq_w = torch.fft.rfftfreq(w)
@@ -56,34 +62,35 @@ class SpectralLoss(nn.Module):
         radial = radial / (radial.max() + 1e-8)
         weights = radial ** 2 + 0.1  # Small DC bias
         
-        self._cached_weights = weights
+        self._band_weights = weights.to(device)
         self._cached_shape = (h, w)
-        return weights.to(device)
+        return self._band_weights
 
     def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
         """
-        Compute spectral loss.
+        Compute per-channel spectral loss.
         
         Args:
             pred: Predicted image (B, C, H, W)
             target: Target image (B, C, H, W)
         """
-        # Convert to grayscale for frequency analysis
-        pred_gray = 0.299 * pred[:, 0] + 0.587 * pred[:, 1] + 0.114 * pred[:, 2]
-        target_gray = 0.299 * target[:, 0] + 0.587 * target[:, 1] + 0.114 * target[:, 2]
-        
-        pred_fft = torch.fft.rfft2(pred_gray)
-        target_fft = torch.fft.rfft2(target_gray)
+        # Per-channel FFT preserves colour frequency information
+        pred_fft = torch.fft.rfft2(pred)       # (B, C, H, W//2+1)
+        target_fft = torch.fft.rfft2(target)
         
         if self.use_magnitude_only:
             diff = torch.abs(pred_fft) - torch.abs(target_fft)
         else:
             diff = torch.abs(pred_fft - target_fft)
         
+        # Clamp to prevent NaN/Inf from extreme FFT magnitudes
+        diff = diff.clamp(-_SPECTRAL_CLAMP_MAX, _SPECTRAL_CLAMP_MAX)
+        
         if self.use_band_weights:
-            h, w = pred_gray.shape[-2:]
-            weights = self._compute_band_weights(h, w, pred.device)
-            diff = diff * weights.unsqueeze(0)
+            h, w = pred.shape[-2:]
+            weights = self._get_band_weights(h, w, pred.device)
+            # weights shape: (H, W//2+1) → broadcast over (B, C, H, W//2+1)
+            diff = diff * weights.unsqueeze(0).unsqueeze(0)
         
         return torch.mean(diff ** 2)
 
@@ -132,14 +139,20 @@ class CombinedLoss(nn.Module):
     
     Components:
     - L1: Pixel-wise reconstruction
-    - Spectral: Frequency domain matching
+    - Spectral: Per-channel frequency domain matching
     - Wavelet: Multi-scale frequency matching
-    - LPIPS: Perceptual similarity
+    - LPIPS: Perceptual similarity (kept frozen in eval mode)
     
     Scheduling:
     - Warmup: L1 only
     - Ramp: Gradually introduce spectral/wavelet
     - Full: All losses including LPIPS
+    
+    Notes:
+    - EMA normalization is only updated during ``training`` to prevent
+      validation passes from corrupting the running statistics.
+    - ``train()`` is overridden so LPIPS always stays in eval mode
+      (its batch-norm layers must use running stats, not batch stats).
     """
     
     def __init__(self, config):
@@ -154,7 +167,7 @@ class CombinedLoss(nn.Module):
         )
         self.wavelet_loss = WaveletLoss(num_levels=self.cfg.wavelet_levels)
         
-        # LPIPS (frozen pretrained network)
+        # LPIPS (frozen pretrained network — always kept in eval mode)
         self.lpips_loss = None
         self.lpips_available = False
         if LPIPS_AVAILABLE:
@@ -178,14 +191,31 @@ class CombinedLoss(nn.Module):
         self.warmup_epochs = self.cfg.warmup_epochs
         self.freq_ramp_epochs = self.cfg.freq_ramp_epochs
 
+    # ── Overrides ──────────────────────────────────────────────────────────
+
+    def train(self, mode: bool = True):
+        """Override to keep LPIPS permanently in eval mode."""
+        super().train(mode)
+        if self.lpips_loss is not None:
+            self.lpips_loss.eval()
+        return self
+
+    # ── Public helpers ─────────────────────────────────────────────────────
+
     def update_epoch(self, epoch: int) -> None:
         """Update epoch for loss scheduling."""
         self.current_epoch = epoch
 
     def _ema_normalize(self, loss: torch.Tensor, ema: torch.Tensor) -> torch.Tensor:
-        """Normalize loss using exponential moving average."""
-        with torch.no_grad():
-            ema.mul_(self.ema_momentum).add_(loss.detach() * (1 - self.ema_momentum))
+        """
+        Normalize loss using exponential moving average.
+        
+        EMA statistics are only updated when ``self.training is True``
+        so that validation/inference passes do not corrupt them.
+        """
+        if self.training:
+            with torch.no_grad():
+                ema.mul_(self.ema_momentum).add_(loss.detach() * (1 - self.ema_momentum))
         return loss / (ema + 1e-6)
 
     def _get_loss_weights(self) -> dict:
@@ -223,27 +253,30 @@ class CombinedLoss(nn.Module):
         """
         weights = self._get_loss_weights()
         
+        # Cheap zero constant for disabled components (avoids graph allocation)
+        _zero = torch.tensor(0.0, device=pred.device)
+        
         # L1 (always computed)
         l1 = self._ema_normalize(self.l1_loss(pred, target), self.l1_ema)
         
-        # Spectral
+        # Spectral (per-channel)
         if weights["freq"] > 0:
             freq = self._ema_normalize(self.spectral_loss(pred, target), self.freq_ema)
         else:
-            freq = torch.zeros_like(l1)
+            freq = _zero
         
         # Wavelet
         if weights["wave"] > 0:
             wave = self._ema_normalize(self.wavelet_loss(pred, target), self.wave_ema)
         else:
-            wave = torch.zeros_like(l1)
+            wave = _zero
         
         # LPIPS (requires [-1, 1] normalization)
         if self.lpips_available and weights["lpips"] > 0:
             lp = self.lpips_loss(pred * 2 - 1, target * 2 - 1).mean()
             lp = self._ema_normalize(lp, self.lpips_ema)
         else:
-            lp = torch.zeros_like(l1)
+            lp = _zero
         
         # Weighted combination
         total = (

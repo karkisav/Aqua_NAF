@@ -13,12 +13,13 @@ import argparse
 from pathlib import Path
 
 # Default paths
-DEFAULT_INPUTS = [
-    '/home/iit-dharwad/Underwater/Diffusion/CLIP-UIE/experiments/CLIP_UIE_32_256_260101_034336/results',
-    '/home/iit-dharwad/Underwater/Diffusion/CLIP-UIE/experiments/CLIP_UIE_32_256_251230_155559/results',
-    '/home/iit-dharwad/Underwater/Diffusion/CLIP-UIE/experiments/CLIP_UIE_32_256_251230_154814/results'
-]
-DEFAULT_OUTPUT = '/home/iit-dharwad/Underwater/research_model/data'
+# DEFAULT_INPUTS = [
+#     '/home/iit-dharwad/Underwater/Diffusion/CLIP-UIE/experiments/CLIP_UIE_32_256_260101_034336/results',
+#     '/home/iit-dharwad/Underwater/Diffusion/CLIP-UIE/experiments/CLIP_UIE_32_256_251230_155559/results',
+#     '/home/iit-dharwad/Underwater/Diffusion/CLIP-UIE/experiments/CLIP_UIE_32_256_251230_154814/results'
+# ]
+DEFAULT_INPUTS = ["/home/iit-dharwad/Underwater/Diffusion/CLIP-UIE/experiments/CLIP_UIE_32_256_260302_163819/results"]
+DEFAULT_OUTPUT = '/home/iit-dharwad/Underwater/research_model/data_diff'
 CATEGORIES = ['inf', 'hr', 'sr']
 
 

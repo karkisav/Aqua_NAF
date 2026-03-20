@@ -35,8 +35,8 @@ loss:
   w_lpips: 0.2          # Perceptual loss (LPIPS)
   
   # Scheduling
-  warmup_epochs: 5       # L1-only warmup
-  freq_ramp_epochs: 10   # Gradually introduce other losses
+  warmup_epochs: 3       # L1-only warmup
+  freq_ramp_epochs: 3   # Gradually introduce other losses
   
   # Spectral loss config
   use_magnitude_only: true
